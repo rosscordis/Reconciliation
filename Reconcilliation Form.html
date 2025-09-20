@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pub Till Reconciliation</title>
+<style>
+body { font-family: Arial, sans-serif; margin: 20px; background: #f8f9fa; }
+h1 { margin-bottom: 20px; }
+.tabs { display: flex; gap: 5px; margin-bottom: 15px; flex-wrap: wrap; }
+.tab { padding: 6px 10px; border: 1px solid #ccc; cursor: pointer; border-radius: 6px; font-size: 14px; }
+.tab.active { background: #007bff; color: white; }
+.tab-content { display: none; background: #fff; padding: 15px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+.tab-content.active { display: block; }
+.day-box { margin-bottom: 20px; }
+.row { display: flex; justify-content: space-between; align-items: center; margin: 5px 0; padding: 3px 0; }
+.row:nth-child(even) { background: #f1f1f1; border-radius: 4px; padding: 5px; }
+input { width: 100px; padding: 4px; border: 1px solid #ccc; border-radius: 4px; text-align: right; font-size: 14px; }
+input::placeholder { color: #aaa; }
+.highlight { padding: 6px; border-radius: 6px; font-weight: bold; }
+.blue { background: #e0f0ff; }
+.green { background: #e0ffe0; }
+.red { background: #ffe0e0; }
+@media(max-width: 600px){ input { width: 80px; } }
+</style>
+</head>
+<body>
+<h1 style="text-align:center">Pub Till Reconciliation</h1>
+<div class="tabs" id="tabs"></div>
+<div id="tab-contents"></div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+
+// Denominations in till drawer order
+const denominations = [
+  { label: "£2", value: 2 },
+  { label: "£1", value: 1 },
+  { label: "50p", value: 0.5 },
+  { label: "20p", value: 0.2 },
+  { label: "10p", value: 0.1 },
+  { label: "5p", value: 0.05 },
+  { label: "£5", value: 5 },
+  { label: "£10", value: 10 },
+  { label: "£20", value: 20 }
+];
+
+const days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday","Totals"];
+let dayData = JSON.parse(localStorage.getItem("tillData") || "{}");
+
+function formatGBP(value){ return "£" + value.toFixed(2); }
+function saveData(){ localStorage.setItem("tillData", JSON.stringify(dayData)); }
+
+function createDayTab(day){
+  const box = document.createElement("div");
+  box.className = "day-box tab-content";
+  box.id = `content-${day}`;
+
+  if(day==="Totals"){
+    box.innerHTML = `<h2 style="text-align:center">Totals</h2><div id="totals-box"></div>`;
+    return box;
+  }
+
+  let counts = dayData[day]?.counts || {};
+  let float = dayData[day]?.float || 0;
+  let expenses = dayData[day]?.expenses || 0;
+  let card = dayData[day]?.card || 0;
+  let cardEOD = dayData[day]?.cardEOD || 0;
+  let zBar = dayData[day]?.zBar || 0;
+  let zOffice = dayData[day]?.zOffice || 0;
+
+  function calculate(){
+    const totalDenoms = denominations.reduce((sum,d)=>sum + (counts[d.label]||0),0);
+    const cash = totalDenoms - float;
+    const totalExpected = cash + card + expenses;
+    const difference = totalExpected - zBar;
+    const till1 = zOffice;
+    const till2 = totalExpected - till1;
+
+    dayData[day] = {counts,float,expenses,card,cardEOD,totalExpected,zBar,zOffice,difference,till1,till2,totalDenoms};
+    render(totalDenoms, cash, totalExpected, difference, till1, till2);
+    saveData();
+  }
+
+  function render(totalDenoms, cash, totalExpected, difference, till1, till2){
+    elements.totalDenoms.textContent = formatGBP(totalDenoms);
+    elements.cash.textContent = formatGBP(cash);
+    elements.totalExpected.textContent = formatGBP(totalExpected);
+    elements.diff.textContent = formatGBP(difference);
+    elements.till1.textContent = formatGBP(till1);
+    elements.till2.textContent = formatGBP(till2);
+    updateTotals();
+  }
+
+  let html = `<h2 style='text-align:center'>${day}</h2><div id='denoms'></div>`;
+  html += `<div class='row highlight blue'><span>Total Denominations</span><span id='total-denoms-box'></span></div>`;
+  html += `<div class='row'><label>Float</label><input id='float' type='number' step='0.01' min="0" placeholder="0.00" value="${float}"></div>`;
+  html += `<div class='row'><label>Cash</label><span id='cash-box'></span></div>`;
+  html += `<div class='row'><label>Expenses</label><input id='expenses' type='number' step='0.01' min="0" placeholder="0.00" value="${expenses}"></div>`;
+  html += `<div class='row'><label>Card</label><input id='card' type='number' step='0.01' min="0" placeholder="0.00" value="${card}"></div>`;
+  html += `<div class='row'><label>Card EOD</label><input id='cardEOD' type='number' step='0.01' min="0" placeholder="0.00" value="${cardEOD}"></div>`;
+  html += `<div class='row highlight green'><span>Total Expected</span><span id='total-expected-box'></span></div>`;
+  html += `<div class='row'><label>Z-Bar</label><input id='zBar' type='number' step='0.01' min="0" placeholder="0.00" value="${zBar}"></div>`;
+  html += `<div class='row'><label>Z-Office</label><input id='zOffice' type='number' step='0.01' min="0" placeholder="0.00" value="${zOffice}"></div>`;
+  html += `<div class='row highlight red'><span>Difference</span><span id='diff-box'></span></div>`;
+  html += `<div class='row highlight blue'><span>Till2</span><span id='till2-box'></span></div>`;
+  html += `<div class='row highlight green'><span>Till1</span><span id='till1-box'></span></div>`;
+
+  box.innerHTML = html;
+
+  const denomDiv = box.querySelector("#denoms");
+  denominations.forEach(d=>{
+    const row = document.createElement("div");
+    row.className = "row";
+    const val = counts[d.label] || "";
+    row.innerHTML = `<label>${d.label}</label><input type='number' step='0.01' min="0" placeholder="0.00" value="${val}">`;
+    row.querySelector("input").addEventListener("input", e=>{
+      counts[d.label] = parseFloat(e.target.value) || 0;
+      calculate();
+    });
+    denomDiv.appendChild(row);
+  });
+
+  const elements = {
+    totalDenoms: box.querySelector("#total-denoms-box"),
+    cash: box.querySelector("#cash-box"),
+    totalExpected: box.querySelector("#total-expected-box"),
+    diff: box.querySelector("#diff-box"),
+    till1: box.querySelector("#till1-box"),
+    till2: box.querySelector("#till2-box")
+  };
+
+  ["float","expenses","card","cardEOD","zBar","zOffice"].forEach(id=>{
+    box.querySelector("#"+id).addEventListener("input", e=>{
+      const val = parseFloat(e.target.value) || 0;
+      switch(id){
+        case "float": float=val; break;
+        case "expenses": expenses=val; break;
+        case "card": card=val; break;
+        case "cardEOD": cardEOD=val; break;
+        case "zBar": zBar=val; break;
+        case "zOffice": zOffice=val; break;
+      }
+      calculate();
+    });
+  });
+
+  calculate();
+  return box;
+}
+
+function updateTotals(){
+  const totals = {totalDenoms:0,float:0,cash:0,expenses:0,card:0,cardEOD:0,totalExpected:0,zBar:0,zOffice:0,till1:0,till2:0};
+  Object.entries(dayData).forEach(([day,d])=>{
+    if(day === "Totals") return; // skip totals placeholder
+    for(let k in totals) totals[k] += d[k] || 0;
+  });
+  const box = document.getElementById("totals-box");
+  if(box){
+    box.innerHTML="";
+    for(let k in totals){
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `<span>${k}</span><span>${formatGBP(totals[k])}</span>`;
+      box.appendChild(row);
+    }
+  }
+}
+
+const tabs=document.getElementById("tabs");
+const contents=document.getElementById("tab-contents");
+days.forEach((day,i)=>{
+  const btn=document.createElement("div");
+  btn.className="tab";
+  btn.textContent=day;
+  if(i===0)btn.classList.add("active");
+  btn.addEventListener("click", ()=>{
+    document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+    btn.classList.add("active");
+    document.querySelectorAll(".tab-content").forEach(c=>c.classList.remove("active"));
+    document.getElementById(`content-${day}`).classList.add("active");
+  });
+  tabs.appendChild(btn);
+  const content=createDayTab(day);
+  if(i===0) content.classList.add("active");
+  contents.appendChild(content);
+});
+
+// Populate Totals immediately
+updateTotals();
+
+});
+</script>
+</body>
+</html>
